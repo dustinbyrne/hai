@@ -1,6 +1,6 @@
 import { useState, useCallback } from "react";
 import { useFlashOnIncrease } from "../hooks/useFlashOnIncrease";
-import type { Task, TaskDetail, TaskCreateInput, Column as ColumnType } from "@kb/core";
+import type { MergeStrategy, Task, TaskDetail, TaskCreateInput, Column as ColumnType } from "@kb/core";
 import { COLUMN_LABELS, COLUMN_DESCRIPTIONS } from "@kb/core";
 import { TaskCard } from "./TaskCard";
 import { WorktreeGroup } from "./WorktreeGroup";
@@ -20,12 +20,12 @@ interface ColumnProps {
   onCancelCreate?: () => void;
   onCreateTask?: (input: TaskCreateInput) => Promise<Task>;
   onNewTask?: () => void;
-  autoMerge?: boolean;
-  onToggleAutoMerge?: () => void;
+  mergeStrategy?: MergeStrategy;
+  onChangeMergeStrategy?: (strategy: MergeStrategy) => void;
   globalPaused?: boolean;
 }
 
-export function Column({ column, tasks, allTasks, maxConcurrent, onMoveTask, onOpenDetail, addToast, isCreating, onCancelCreate, onCreateTask, onNewTask, autoMerge, onToggleAutoMerge, globalPaused }: ColumnProps) {
+export function Column({ column, tasks, allTasks, maxConcurrent, onMoveTask, onOpenDetail, addToast, isCreating, onCancelCreate, onCreateTask, onNewTask, mergeStrategy, onChangeMergeStrategy, globalPaused }: ColumnProps) {
   const [dragOver, setDragOver] = useState(false);
   const countFlashing = useFlashOnIncrease(tasks.length);
 
@@ -67,15 +67,18 @@ export function Column({ column, tasks, allTasks, maxConcurrent, onMoveTask, onO
         <div className={`column-dot dot-${column}`} />
         <h2>{COLUMN_LABELS[column]}</h2>
         <span className={`column-count${countFlashing ? " count-flash" : ""}`}>{tasks.length}</span>
-        {column === "in-review" && onToggleAutoMerge && (
-          <label className="auto-merge-toggle" title={autoMerge ? "Auto-merge enabled" : "Auto-merge disabled"}>
-            <input
-              type="checkbox"
-              checked={!!autoMerge}
-              onChange={onToggleAutoMerge}
-            />
-            <span className="toggle-slider" />
-            <span className="toggle-label">Auto-merge</span>
+        {column === "in-review" && onChangeMergeStrategy && (
+          <label className="auto-merge-toggle" title="Review completion strategy">
+            <span className="toggle-label">On Review</span>
+            <select
+              aria-label="Review completion strategy"
+              value={mergeStrategy || "auto-merge"}
+              onChange={(e) => onChangeMergeStrategy(e.target.value as MergeStrategy)}
+            >
+              <option value="auto-merge">Auto-merge</option>
+              <option value="pull-request">Pull request</option>
+              <option value="none">None</option>
+            </select>
           </label>
         )}
         {onNewTask && (

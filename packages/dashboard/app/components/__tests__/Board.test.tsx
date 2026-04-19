@@ -25,8 +25,8 @@ function renderBoard() {
       onCancelCreate={noop}
       onCreateTask={noopAsync}
       onNewTask={noop}
-      autoMerge={true}
-      onToggleAutoMerge={noop}
+      mergeStrategy="auto-merge"
+      onChangeMergeStrategy={noop}
       globalPaused={false}
     />,
   );

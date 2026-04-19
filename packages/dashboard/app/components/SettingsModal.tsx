@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { THINKING_LEVELS } from "@kb/core";
-import type { Settings } from "@kb/core";
+import { GIT_PROVIDERS, THINKING_LEVELS, normalizeSettings } from "@kb/core";
+import type { MergeStrategy, Settings } from "@kb/core";
 import { fetchSettings, updateSettings, fetchAuthStatus, loginProvider, logoutProvider, fetchModels } from "../api";
 import type { AuthProvider, ModelInfo } from "../api";
 import type { ToastType } from "../hooks/useToast";
@@ -42,7 +42,7 @@ interface SettingsModalProps {
 }
 
 export function SettingsModal({ onClose, addToast, initialSection }: SettingsModalProps) {
-  const [form, setForm] = useState<Settings & { worktreeInitCommand?: string }>({ maxConcurrent: 2, maxWorktrees: 4, pollIntervalMs: 15000, groupOverlappingFiles: false, autoMerge: true, recycleWorktrees: false, includeTaskIdInCommit: true, worktreeInitCommand: "" });
+  const [form, setForm] = useState<Settings & { worktreeInitCommand?: string }>({ maxConcurrent: 2, maxWorktrees: 4, pollIntervalMs: 15000, groupOverlappingFiles: false, mergeStrategy: "auto-merge", gitProvider: "auto", gitRemote: "origin", recycleWorktrees: false, includeTaskIdInCommit: true, worktreeInitCommand: "" });
   const [loading, setLoading] = useState(true);
   const [activeSection, setActiveSection] = useState<SectionId>(initialSection ?? SETTINGS_SECTIONS[0].id);
   const [prefixError, setPrefixError] = useState<string | null>(null);
@@ -59,8 +59,8 @@ export function SettingsModal({ onClose, addToast, initialSection }: SettingsMod
 
   useEffect(() => {
     fetchSettings()
-      .then((s) => {
-        setForm(s);
+      .then((settings) => {
+        setForm(normalizeSettings(settings));
         setLoading(false);
       })
       .catch((err) => {
@@ -167,6 +167,7 @@ export function SettingsModal({ onClose, addToast, initialSection }: SettingsMod
       const payload = {
         ...form,
         worktreeInitCommand: form.worktreeInitCommand?.trim() || undefined,
+        gitRemote: form.gitRemote?.trim() || undefined,
         taskPrefix: form.taskPrefix?.trim() || undefined,
       };
       await updateSettings(payload);
@@ -417,19 +418,54 @@ export function SettingsModal({ onClose, addToast, initialSection }: SettingsMod
           <>
             <h4 className="settings-section-heading">Merge</h4>
             <div className="form-group">
-              <label htmlFor="autoMerge" className="checkbox-label">
-                <input
-                  id="autoMerge"
-                  type="checkbox"
-                  checked={form.autoMerge}
-                  onChange={(e) =>
-                    setForm((f) => ({ ...f, autoMerge: e.target.checked }))
-                  }
-                />
-                Auto-merge completed tasks
-              </label>
-              <small>When enabled, tasks that pass review are automatically merged into the main branch</small>
+              <label htmlFor="mergeStrategy">Review Completion Strategy</label>
+              <select
+                id="mergeStrategy"
+                value={form.mergeStrategy || "auto-merge"}
+                onChange={(e) =>
+                  setForm((f) => ({ ...f, mergeStrategy: e.target.value as MergeStrategy }))
+                }
+              >
+                <option value="auto-merge">Auto-merge</option>
+                <option value="pull-request">Create pull request</option>
+                <option value="none">None</option>
+              </select>
+              <small>Choose whether in-review tasks are merged locally, turned into a hosted pull request, or left alone.</small>
             </div>
+            {form.mergeStrategy === "pull-request" && (
+              <>
+                <div className="form-group">
+                  <label htmlFor="gitProvider">Git Provider</label>
+                  <select
+                    id="gitProvider"
+                    value={form.gitProvider || "auto"}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, gitProvider: e.target.value as Settings["gitProvider"] }))
+                    }
+                  >
+                    {GIT_PROVIDERS.map((provider) => (
+                      <option key={provider} value={provider}>
+                        {provider === "auto" ? "Auto-detect" : provider}
+                      </option>
+                    ))}
+                  </select>
+                  <small>Uses the matching CLI tool: gh for GitHub, glab for GitLab, az for Azure DevOps.</small>
+                </div>
+                <div className="form-group">
+                  <label htmlFor="gitRemote">Git Remote</label>
+                  <input
+                    id="gitRemote"
+                    type="text"
+                    placeholder="origin"
+                    value={form.gitRemote || "origin"}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, gitRemote: e.target.value || undefined }))
+                    }
+                  />
+                  <small>Remote used for pushing task branches before creating the pull request.</small>
+                </div>
+              </>
+            )}
             <div className="form-group">
               <label htmlFor="includeTaskIdInCommit" className="checkbox-label">
                 <input

@@ -2,6 +2,12 @@
 export const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high"] as const;
 export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
 
+export const MERGE_STRATEGIES = ["auto-merge", "pull-request", "none"] as const;
+export type MergeStrategy = (typeof MERGE_STRATEGIES)[number];
+
+export const GIT_PROVIDERS = ["auto", "github", "azure-devops", "gitlab"] as const;
+export type GitProvider = (typeof GIT_PROVIDERS)[number];
+
 export const COLUMNS = ["triage", "todo", "in-progress", "in-review", "done"] as const;
 export type Column = (typeof COLUMNS)[number];
 
@@ -72,6 +78,7 @@ export interface Task {
    *  unmerged branch. The executor reads this to branch from the
    *  dependency's branch instead of HEAD. Cleared after worktree creation. */
   baseBranch?: string;
+  pullRequestUrl?: string;
   attachments?: TaskAttachment[];
   log: TaskLogEntry[];
   size?: "S" | "M" | "L";
@@ -117,7 +124,20 @@ export interface Settings {
   maxWorktrees: number;
   pollIntervalMs: number;
   groupOverlappingFiles: boolean;
-  autoMerge: boolean;
+  /**
+   * Controls what happens when a task reaches in-review:
+   * - "auto-merge": squash merge locally into the current branch
+   * - "pull-request": push the task branch and create a hosted pull request
+   * - "none": leave the task in-review for manual handling
+   */
+  mergeStrategy?: MergeStrategy;
+  /** @deprecated Use mergeStrategy instead. Retained for backward compatibility. */
+  autoMerge?: boolean;
+  /** Git hosting provider used when mergeStrategy is "pull-request".
+   * "auto" inspects the configured git remote URL. */
+  gitProvider?: GitProvider;
+  /** Git remote name used for push/PR operations. Defaults to "origin". */
+  gitRemote?: string;
   /** Shell command to run inside each new worktree immediately after creation.
    *  Useful for project-specific setup (e.g. `pnpm install`, `cp .env.local .env`). */
   worktreeInitCommand?: string;
@@ -159,7 +179,9 @@ export const DEFAULT_SETTINGS: Settings = {
   maxWorktrees: 4,
   pollIntervalMs: 15000,
   groupOverlappingFiles: false,
-  autoMerge: true,
+  mergeStrategy: "auto-merge",
+  gitProvider: "auto",
+  gitRemote: "origin",
   worktreeInitCommand: undefined,
   recycleWorktrees: false,
   taskPrefix: undefined,
@@ -171,16 +193,48 @@ export const DEFAULT_SETTINGS: Settings = {
 
 export interface BoardConfig {
   nextId: number;
-  settings?: Settings;
+  settings?: Partial<Settings>;
 }
 
 export interface MergeResult {
   task: Task;
   branch: string;
+  strategy?: MergeStrategy;
   merged: boolean;
   worktreeRemoved: boolean;
   branchDeleted: boolean;
+  pullRequestUrl?: string;
   error?: string;
+}
+
+export function resolveMergeStrategy(settings?: Pick<Settings, "mergeStrategy" | "autoMerge"> | null): MergeStrategy {
+  if (settings?.mergeStrategy) return settings.mergeStrategy;
+  return settings?.autoMerge === false ? "none" : "auto-merge";
+}
+
+export function normalizeSettings(settings?: Partial<Settings>): Settings {
+  const merged = { ...DEFAULT_SETTINGS, ...settings };
+  const mergeStrategy = settings?.mergeStrategy
+    ?? (settings?.autoMerge !== undefined
+      ? resolveMergeStrategy(settings)
+      : DEFAULT_SETTINGS.mergeStrategy
+        ?? "auto-merge");
+  return {
+    ...merged,
+    mergeStrategy,
+    gitProvider: merged.gitProvider || DEFAULT_SETTINGS.gitProvider,
+    gitRemote: merged.gitRemote || DEFAULT_SETTINGS.gitRemote,
+    autoMerge: mergeStrategy === "auto-merge",
+  };
+}
+
+export function sanitizeSettingsPatch(settings: Partial<Settings>): Partial<Settings> {
+  const patch = { ...settings };
+  if (patch.mergeStrategy === undefined && patch.autoMerge !== undefined) {
+    patch.mergeStrategy = patch.autoMerge ? "auto-merge" : "none";
+  }
+  delete patch.autoMerge;
+  return patch;
 }
 
 export const COLUMN_LABELS: Record<Column, string> = {

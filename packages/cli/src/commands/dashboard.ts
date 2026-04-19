@@ -2,8 +2,19 @@ import { exec } from "node:child_process";
 import type { AddressInfo } from "node:net";
 import { TaskStore } from "@kb/core";
 import { createServer } from "@kb/dashboard";
-import { TriageProcessor, TaskExecutor, Scheduler, AgentSemaphore, WorktreePool, aiMergeTask, UsageLimitPauser, PRIORITY_MERGE, scanIdleWorktrees, cleanupOrphanedWorktrees } from "@kb/engine";
+import { TriageProcessor, TaskExecutor, Scheduler, AgentSemaphore, WorktreePool, aiMergeTask, createPullRequestForTask, UsageLimitPauser, PRIORITY_MERGE, scanIdleWorktrees, cleanupOrphanedWorktrees } from "@kb/engine";
 import { AuthStorage, ModelRegistry } from "@mariozechner/pi-coding-agent";
+
+function resolveMergeStrategy(settings: { mergeStrategy?: string; autoMerge?: boolean }, respectNone: boolean): "auto-merge" | "pull-request" | "none" {
+  const strategy = settings.mergeStrategy === "pull-request" || settings.mergeStrategy === "none"
+    ? settings.mergeStrategy
+    : "auto-merge";
+  if (settings.mergeStrategy === undefined && settings.autoMerge === false) {
+    return respectNone ? "none" : "auto-merge";
+  }
+  if (!respectNone && strategy === "none") return "auto-merge";
+  return strategy;
+}
 
 function openBrowser(url: string): void {
   const cmd =
@@ -94,7 +105,19 @@ export async function runDashboard(port: number, opts: { open?: boolean } = {}) 
       onSession: (session) => { activeMergeSession = session; },
     });
 
-  const onMerge = (taskId: string) => semaphore.run(() => rawMerge(taskId), PRIORITY_MERGE);
+  const rawPullRequest = (taskId: string) =>
+    createPullRequestForTask(store, cwd, taskId, { pool });
+
+  const runReviewCompletion = async (taskId: string, respectNone: boolean) => {
+    const settings = await store.getSettings();
+    const strategy = resolveMergeStrategy(settings, respectNone);
+    if (strategy === "pull-request") {
+      return semaphore.run(() => rawPullRequest(taskId), PRIORITY_MERGE);
+    }
+    return semaphore.run(() => rawMerge(taskId), PRIORITY_MERGE);
+  };
+
+  const onMerge = (taskId: string) => runReviewCompletion(taskId, false);
 
   // When globalPause transitions from false → true, terminate the active merge session.
   store.on("settings:updated", ({ settings, previous }) => {
@@ -140,14 +163,15 @@ export async function runDashboard(port: number, opts: { open?: boolean } = {}) 
       while (mergeQueue.length > 0) {
         const taskId = mergeQueue.shift()!;
         try {
-          // Re-check autoMerge and globalPause before each merge (setting may have been toggled)
+          // Re-check review-completion strategy and pause flags before each run.
           const settings = await store.getSettings();
           if (settings.globalPause || settings.enginePaused) {
             console.log(`[auto-merge] Skipping ${taskId} — ${settings.globalPause ? "global pause" : "engine paused"} active`);
             continue;
           }
-          if (!settings.autoMerge) {
-            console.log(`[auto-merge] Skipping ${taskId} — autoMerge disabled`);
+          const strategy = resolveMergeStrategy(settings, true);
+          if (strategy === "none") {
+            console.log(`[auto-merge] Skipping ${taskId} — review automation disabled`);
             continue;
           }
           // Verify the task is still in-review and not paused
@@ -155,9 +179,17 @@ export async function runDashboard(port: number, opts: { open?: boolean } = {}) 
           if (task.column !== "in-review" || task.paused) {
             continue;
           }
-          console.log(`[auto-merge] Merging ${taskId}...`);
-          await onMerge(taskId);
-          console.log(`[auto-merge] ✓ ${taskId} merged`);
+          console.log(
+            strategy === "pull-request"
+              ? `[auto-merge] Creating pull request for ${taskId}...`
+              : `[auto-merge] Merging ${taskId}...`,
+          );
+          const result = await runReviewCompletion(taskId, true);
+          console.log(
+            result.pullRequestUrl
+              ? `[auto-merge] ✓ ${taskId} pull request created`
+              : `[auto-merge] ✓ ${taskId} merged`,
+          );
         } catch (err: any) {
           console.log(`[auto-merge] ✗ ${taskId}: ${err.message ?? err}`);
           // Reset task status so it doesn't appear stuck as "merging" in the UI
@@ -173,15 +205,15 @@ export async function runDashboard(port: number, opts: { open?: boolean } = {}) 
     }
   }
 
-  // Auto-merge: when a task lands in "in-review" and autoMerge is enabled,
-  // enqueue it for serialized merge processing.
+  // Review completion automation: when a task lands in "in-review" and the
+  // strategy is auto-merge or pull-request, enqueue it for serialized processing.
   store.on("task:moved", async ({ task, to }) => {
     if (to !== "in-review") return;
     if (task.paused) return;
     try {
       const settings = await store.getSettings();
       if (settings.globalPause || settings.enginePaused) return;
-      if (!settings.autoMerge) return;
+      if (resolveMergeStrategy(settings, true) === "none") return;
       enqueueMerge(task.id);
     } catch { /* ignore settings read errors */ }
   });
@@ -233,7 +265,7 @@ export async function runDashboard(port: number, opts: { open?: boolean } = {}) 
     );
 
     // ── Startup sweep: enqueue any tasks already in "in-review" ───────
-    if (settings.autoMerge) {
+    if (resolveMergeStrategy(settings, true) !== "none") {
       const existing = await store.listTasks();
       const inReview = existing.filter((t) => t.column === "in-review" && !t.paused);
       if (inReview.length > 0) {
@@ -260,7 +292,7 @@ export async function runDashboard(port: number, opts: { open?: boolean } = {}) 
           console.error("[engine] Failed to resume orphaned tasks on unpause:", err),
         );
 
-        if (s.autoMerge) {
+        if (resolveMergeStrategy(s, true) !== "none") {
           try {
             const tasks = await store.listTasks();
             for (const t of tasks) {
@@ -285,7 +317,7 @@ export async function runDashboard(port: number, opts: { open?: boolean } = {}) 
           console.error("[engine] Failed to resume orphaned tasks on engine unpause:", err),
         );
 
-        if (s.autoMerge) {
+        if (resolveMergeStrategy(s, true) !== "none") {
           try {
             const tasks = await store.listTasks();
             for (const t of tasks) {
@@ -310,7 +342,7 @@ export async function runDashboard(port: number, opts: { open?: boolean } = {}) 
           const s = await store.getSettings();
           // Refresh the cached limit so the semaphore picks up live changes
           cachedMaxConcurrent = s.maxConcurrent;
-          if (!s.globalPause && !s.enginePaused && s.autoMerge) {
+          if (!s.globalPause && !s.enginePaused && resolveMergeStrategy(s, true) !== "none") {
             const tasks = await store.listTasks();
             for (const t of tasks) {
               if (t.column === "in-review" && !t.paused) {
