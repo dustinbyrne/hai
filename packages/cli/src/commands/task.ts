@@ -1,6 +1,16 @@
 import { TaskStore, COLUMNS, COLUMN_LABELS, type Column, type MergeResult, type StepStatus } from "@kb/core";
-import { aiMergeTask } from "@kb/engine";
+import { aiMergeTask, createPullRequestForTask } from "@kb/engine";
 import { createInterface } from "node:readline/promises";
+
+function resolveMergeStrategy(settings: { mergeStrategy?: string; autoMerge?: boolean }): "auto-merge" | "pull-request" | "none" {
+  if (settings.mergeStrategy === "pull-request" || settings.mergeStrategy === "none") {
+    return settings.mergeStrategy;
+  }
+  if (settings.mergeStrategy === undefined && settings.autoMerge === false) {
+    return "none";
+  }
+  return "auto-merge";
+}
 
 const STEP_STATUSES: StepStatus[] = ["pending", "in-progress", "done", "skipped"];
 
@@ -144,6 +154,9 @@ export async function runTaskShow(id: string) {
   if (task.dependencies.length) {
     console.log(`  Dependencies: ${task.dependencies.join(", ")}`);
   }
+  if (task.pullRequestUrl) {
+    console.log(`  Pull Request: ${task.pullRequestUrl}`);
+  }
   console.log();
 
   // Steps
@@ -176,17 +189,30 @@ export async function runTaskShow(id: string) {
 export async function runTaskMerge(id: string) {
   const cwd = process.cwd();
   const store = await getStore();
+  const settings = await store.getSettings();
+  const strategy = resolveMergeStrategy(settings);
 
-  console.log(`\n  Merging ${id} with AI...\n`);
+  console.log(
+    strategy === "pull-request"
+      ? `\n  Creating a pull request for ${id}...\n`
+      : `\n  Merging ${id} with AI...\n`,
+  );
 
   try {
-    const result = await aiMergeTask(store, cwd, id, {
-      onAgentText: (delta) => process.stdout.write(delta),
-      onAgentTool: (name) => console.log(`  [merge] tool: ${name}`),
-    });
+    const result = strategy === "pull-request"
+      ? await createPullRequestForTask(store, cwd, id)
+      : await aiMergeTask(store, cwd, id, {
+        onAgentText: (delta) => process.stdout.write(delta),
+        onAgentTool: (name) => console.log(`  [merge] tool: ${name}`),
+      });
 
     console.log();
-    if (result.merged) {
+    if (result.pullRequestUrl) {
+      console.log(`  ✓ Created pull request for ${result.task.id}`);
+      console.log(`    Branch:   ${result.branch}`);
+      console.log(`    URL:      ${result.pullRequestUrl}`);
+      console.log(`    Worktree: ${result.worktreeRemoved ? "removed" : "retained"}`);
+    } else if (result.merged) {
       console.log(`  ✓ Merged ${result.task.id}`);
       console.log(`    Branch:   ${result.branch}`);
       console.log(`    Worktree: ${result.worktreeRemoved ? "removed" : "not found"}`);

@@ -15,15 +15,14 @@
  *   - Bun >= 1.1 (cross-compilation support)
  */
 
-import { join, dirname } from "node:path";
+import { join } from "node:path";
 import { cpSync, mkdirSync, existsSync, rmSync } from "node:fs";
+import { getBuildPaths } from "./src/build-paths";
 
-const cliRoot = dirname(new URL(import.meta.url).pathname);
-const workspaceRoot = join(cliRoot, "..", "..");
-const outDir = join(cliRoot, "dist");
-const dashboardClientSrc = join(workspaceRoot, "packages", "dashboard", "dist", "client");
+const { cliRoot, workspaceRoot, outDir, dashboardClientSrc } = getBuildPaths(import.meta.url);
 const dashboardClientDest = join(outDir, "client");
 const entryPoint = join(cliRoot, "src", "bin.ts");
+const bunExecutable = process.execPath;
 
 // ── Supported cross-compilation targets ───────────────────────────────
 const SUPPORTED_TARGETS = [
@@ -111,7 +110,7 @@ function compileBinary(outFile: string, target: string): boolean {
 
   const proc = Bun.spawnSync({
     cmd: [
-      "bun",
+      bunExecutable,
       "build",
       "--compile",
       entryPoint,

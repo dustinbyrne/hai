@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect } from "react";
-import type { TaskDetail, TaskCreateInput, Task } from "@kb/core";
+import { normalizeSettings, type MergeStrategy, type TaskDetail, type TaskCreateInput, type Task } from "@kb/core";
 import { fetchConfig, fetchSettings, fetchAuthStatus, updateSettings } from "./api";
 import { Header } from "./components/Header";
 import { Board } from "./components/Board";
@@ -16,7 +16,7 @@ function AppInner() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsInitialSection, setSettingsInitialSection] = useState<SectionId | undefined>(undefined);
   const [maxConcurrent, setMaxConcurrent] = useState(2);
-  const [autoMerge, setAutoMerge] = useState(true);
+  const [mergeStrategy, setMergeStrategy] = useState<MergeStrategy>("auto-merge");
   const [globalPaused, setGlobalPaused] = useState(false);
   const [enginePaused, setEnginePaused] = useState(false);
   const { tasks, createTask, moveTask, deleteTask, mergeTask, retryTask } = useTasks();
@@ -26,8 +26,9 @@ function AppInner() {
       .then((cfg) => setMaxConcurrent(cfg.maxConcurrent))
       .catch(() => {/* keep default */});
     fetchSettings()
-      .then((s) => {
-        setAutoMerge(!!s.autoMerge);
+      .then((settings) => {
+        const s = normalizeSettings(settings);
+        setMergeStrategy(s.mergeStrategy || "auto-merge");
         setGlobalPaused(!!s.globalPause);
         setEnginePaused(!!s.enginePaused);
       })
@@ -55,15 +56,15 @@ function AppInner() {
     [createTask],
   );
 
-  const handleToggleAutoMerge = useCallback(async () => {
-    const next = !autoMerge;
-    setAutoMerge(next);
+  const handleChangeMergeStrategy = useCallback(async (next: MergeStrategy) => {
+    const previous = mergeStrategy;
+    setMergeStrategy(next);
     try {
-      await updateSettings({ autoMerge: next });
+      await updateSettings({ mergeStrategy: next });
     } catch {
-      setAutoMerge(!next); // revert on failure
+      setMergeStrategy(previous);
     }
-  }, [autoMerge]);
+  }, [mergeStrategy]);
 
   const handleToggleGlobalPause = useCallback(async () => {
     const next = !globalPaused;
@@ -110,8 +111,8 @@ function AppInner() {
         onCancelCreate={handleCancelCreate}
         onCreateTask={handleCreateTask}
         onNewTask={handleCreateOpen}
-        autoMerge={autoMerge}
-        onToggleAutoMerge={handleToggleAutoMerge}
+        mergeStrategy={mergeStrategy}
+        onChangeMergeStrategy={handleChangeMergeStrategy}
         globalPaused={globalPaused}
       />
       {detailTask && (

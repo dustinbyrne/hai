@@ -215,6 +215,29 @@ describe("TaskStore", () => {
       const files = await readdir(haiDir);
       expect(files.filter((f) => f.endsWith(".tmp"))).toHaveLength(0);
     });
+
+    it("normalizes legacy autoMerge settings into mergeStrategy", async () => {
+      const configPath = join(rootDir, ".kb", "config.json");
+      const raw = await readFile(configPath, "utf-8");
+      const config = JSON.parse(raw);
+      config.settings = {
+        maxConcurrent: 3,
+        maxWorktrees: 5,
+        autoMerge: false,
+      };
+      await writeFile(configPath, JSON.stringify(config, null, 2));
+
+      const settings = await store.getSettings();
+      expect(settings.mergeStrategy).toBe("none");
+      expect(settings.autoMerge).toBe(false);
+
+      const updated = await store.updateSettings({ autoMerge: true });
+      expect(updated.mergeStrategy).toBe("auto-merge");
+
+      const persisted = JSON.parse(await readFile(configPath, "utf-8"));
+      expect(persisted.settings.mergeStrategy).toBe("auto-merge");
+      expect("autoMerge" in persisted.settings).toBe(false);
+    });
   });
 
   // ── Attachment tests ──────────────────────────────────────────────

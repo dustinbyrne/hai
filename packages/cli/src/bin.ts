@@ -14,6 +14,7 @@
 import { mkdtempSync, writeFileSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
+import { resolveStandaloneAgentDir } from "./standalone-bootstrap.js";
 
 // @ts-expect-error -- Bun-only global; undefined in Node
 const isBunBinary = typeof Bun !== "undefined" && !!Bun.embeddedFiles;
@@ -34,6 +35,10 @@ if (isBunBinary) {
       ) + "\n",
     );
     process.env.PI_PACKAGE_DIR = tmp;
+
+    // Reuse the parent pi agent config so the standalone binary sees the same
+    // auth.json and models.json as a normal pi installation unless explicitly overridden.
+    process.env.KB_CODING_AGENT_DIR ??= resolveStandaloneAgentDir(process.env);
   }
 }
 

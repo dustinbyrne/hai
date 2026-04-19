@@ -110,12 +110,14 @@ export function TaskDetailModal({
   const handleMerge = useCallback(() => {
     if (!confirm(`Merge ${task.id} into the current branch?`)) return;
     onClose();
-    addToast(`Merging ${task.id}...`, "info");
+    addToast(`Completing ${task.id}...`, "info");
     onMergeTask(task.id)
       .then((result) => {
-        const msg = result.merged
-          ? `Merged ${task.id} (branch: ${result.branch})`
-          : `Closed ${task.id} (${result.error || "no branch to merge"})`;
+        const msg = result.pullRequestUrl
+          ? `Created pull request for ${task.id}`
+          : result.merged
+            ? `Merged ${task.id} (branch: ${result.branch})`
+            : `Closed ${task.id} (${result.error || "no branch to merge"})`;
         addToast(msg, "success");
       })
       .catch((err: any) => {
@@ -496,7 +498,7 @@ export function TaskDetailModal({
                 Back to In Progress
               </button>
               <button className="btn btn-primary btn-sm" onClick={handleMerge}>
-                Merge &amp; Close
+                Complete Review
               </button>
             </>
           ) : (

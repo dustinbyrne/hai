@@ -86,6 +86,10 @@ vi.mock("@kb/engine", async (importOriginal) => {
       stop: vi.fn(),
     })),
     aiMergeTask: vi.fn().mockImplementation(() => Promise.resolve({ merged: true })),
+    createPullRequestForTask: vi.fn().mockImplementation(() => Promise.resolve({
+      merged: false,
+      pullRequestUrl: "https://example.test/pr/1",
+    })),
     scanIdleWorktrees: vi.fn().mockResolvedValue([]),
     cleanupOrphanedWorktrees: vi.fn().mockResolvedValue(0),
   };
@@ -108,6 +112,9 @@ describe("runDashboard — WorktreePool wiring", () => {
     const engine = await import("@kb/engine");
     (engine.aiMergeTask as ReturnType<typeof vi.fn>).mockImplementation(() =>
       Promise.resolve({ merged: true }),
+    );
+    (engine.createPullRequestForTask as ReturnType<typeof vi.fn>).mockImplementation(() =>
+      Promise.resolve({ merged: false, pullRequestUrl: "https://example.test/pr/1" }),
     );
     (engine.TaskExecutor as unknown as ReturnType<typeof vi.fn>).mockImplementation(
       (_store: unknown, _cwd: unknown, opts: unknown) => {
@@ -236,6 +243,35 @@ describe("runDashboard — auto-merge pause exclusion", () => {
       (call: any[]) => call[2],
     );
     expect(mergedIds).not.toContain("KB-PAUSED");
+  });
+
+  it("creates a pull request instead of merging when mergeStrategy is pull-request", async () => {
+    mockStore.getSettings.mockResolvedValue({
+      maxConcurrent: 1,
+      maxWorktrees: 2,
+      mergeStrategy: "pull-request",
+      pollIntervalMs: 60_000,
+    });
+    mockStore.getTask = vi.fn().mockResolvedValue({
+      id: "KB-PR1",
+      column: "in-review",
+      paused: false,
+    });
+
+    const engine = await import("@kb/engine");
+
+    await runDashboard(0, { open: false });
+
+    mockStore.emit("task:moved", {
+      task: { id: "KB-PR1", column: "in-review", paused: false },
+      from: "in-progress",
+      to: "in-review",
+    });
+
+    await new Promise((r) => setTimeout(r, 50));
+
+    expect(engine.createPullRequestForTask).toHaveBeenCalled();
+    expect(engine.aiMergeTask).not.toHaveBeenCalled();
   });
 });
 

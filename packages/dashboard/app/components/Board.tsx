@@ -1,4 +1,4 @@
-import type { Task, TaskDetail, TaskCreateInput, Column as ColumnType } from "@kb/core";
+import type { MergeStrategy, Task, TaskDetail, TaskCreateInput, Column as ColumnType } from "@kb/core";
 import { COLUMNS } from "@kb/core";
 import { Column } from "./Column";
 import type { ToastType } from "../hooks/useToast";
@@ -13,12 +13,12 @@ interface BoardProps {
   onCancelCreate: () => void;
   onCreateTask: (input: TaskCreateInput) => Promise<Task>;
   onNewTask: () => void;
-  autoMerge: boolean;
-  onToggleAutoMerge: () => void;
+  mergeStrategy: MergeStrategy;
+  onChangeMergeStrategy: (strategy: MergeStrategy) => void;
   globalPaused?: boolean;
 }
 
-export function Board({ tasks, maxConcurrent, onMoveTask, onOpenDetail, addToast, isCreating, onCancelCreate, onCreateTask, onNewTask, autoMerge, onToggleAutoMerge, globalPaused }: BoardProps) {
+export function Board({ tasks, maxConcurrent, onMoveTask, onOpenDetail, addToast, isCreating, onCancelCreate, onCreateTask, onNewTask, mergeStrategy, onChangeMergeStrategy, globalPaused }: BoardProps) {
   return (
     <main className="board" id="board">
       {COLUMNS.map((col) => (
@@ -44,7 +44,7 @@ export function Board({ tasks, maxConcurrent, onMoveTask, onOpenDetail, addToast
           addToast={addToast}
           globalPaused={globalPaused}
           {...(col === "triage" ? { isCreating, onCancelCreate, onCreateTask, onNewTask } : {})}
-          {...(col === "in-review" ? { autoMerge, onToggleAutoMerge } : {})}
+          {...(col === "in-review" ? { mergeStrategy, onChangeMergeStrategy } : {})}
         />
       ))}
     </main>

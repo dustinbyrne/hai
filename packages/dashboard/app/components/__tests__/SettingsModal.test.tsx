@@ -8,7 +8,9 @@ const defaultSettings: Settings = {
   maxWorktrees: 4,
   pollIntervalMs: 15000,
   groupOverlappingFiles: false,
-  autoMerge: true,
+  mergeStrategy: "auto-merge",
+  gitProvider: "auto",
+  gitRemote: "origin",
   recycleWorktrees: false,
   worktreeInitCommand: "",
   testCommand: "",
@@ -101,7 +103,7 @@ describe("SettingsModal", () => {
 
     // Merge
     fireEvent.click(screen.getByText("Merge"));
-    expect(screen.getByText("Auto-merge completed tasks")).toBeTruthy();
+    expect(screen.getByLabelText("Review Completion Strategy")).toBeTruthy();
     expect(screen.getByText("Include task ID in commit scope")).toBeTruthy();
   });
 
@@ -189,6 +191,19 @@ describe("SettingsModal", () => {
     const checkbox = screen.getByLabelText("Include task ID in commit scope");
     expect(checkbox).toBeTruthy();
     expect(checkbox.getAttribute("type")).toBe("checkbox");
+  });
+
+  it("shows provider settings when pull-request strategy is selected", async () => {
+    render(<SettingsModal onClose={onClose} addToast={addToast} />);
+    await waitFor(() => expect(fetchSettings).toHaveBeenCalled());
+
+    fireEvent.click(screen.getByText("Merge"));
+    fireEvent.change(screen.getByLabelText("Review Completion Strategy"), {
+      target: { value: "pull-request" },
+    });
+
+    expect(screen.getByLabelText("Git Provider")).toBeTruthy();
+    expect(screen.getByLabelText("Git Remote")).toBeTruthy();
   });
 
   it("toggling includeTaskIdInCommit checkbox sends false in save payload", async () => {

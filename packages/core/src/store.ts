@@ -4,7 +4,7 @@ import { appendFile, mkdir, readFile, writeFile, readdir, rename, unlink } from 
 import { join, sep } from "node:path";
 import { existsSync, watch, type FSWatcher } from "node:fs";
 import type { Task, TaskDetail, TaskCreateInput, TaskAttachment, AgentLogEntry, BoardConfig, Column, MergeResult, Settings } from "./types.js";
-import { VALID_TRANSITIONS, DEFAULT_SETTINGS } from "./types.js";
+import { VALID_TRANSITIONS, DEFAULT_SETTINGS, normalizeSettings, sanitizeSettingsPatch } from "./types.js";
 
 export interface TaskStoreEvents {
   "task:created": [task: Task];
@@ -125,15 +125,18 @@ export class TaskStore extends EventEmitter<TaskStoreEvents> {
 
   async getSettings(): Promise<Settings> {
     const config = await this.readConfig();
-    return { ...DEFAULT_SETTINGS, ...config.settings };
+    return normalizeSettings(config.settings);
   }
 
   async updateSettings(patch: Partial<Settings>): Promise<Settings> {
     return this.withConfigLock(async () => {
       const config = await this.readConfig();
-      const previous = { ...DEFAULT_SETTINGS, ...config.settings };
-      const updated = { ...previous, ...patch };
-      config.settings = updated;
+      const previous = normalizeSettings(config.settings);
+      const updated = normalizeSettings({
+        ...config.settings,
+        ...sanitizeSettingsPatch(patch),
+      });
+      config.settings = sanitizeSettingsPatch(updated);
       await this.writeConfig(config);
       this.emit("settings:updated", { settings: updated, previous });
       return updated;
@@ -295,7 +298,7 @@ export class TaskStore extends EventEmitter<TaskStoreEvents> {
 
   async updateTask(
     id: string,
-    updates: { title?: string; description?: string; prompt?: string; worktree?: string; status?: string | null; dependencies?: string[]; blockedBy?: string | null; paused?: boolean; baseBranch?: string; size?: "S" | "M" | "L"; reviewLevel?: number },
+    updates: { title?: string; description?: string; prompt?: string; worktree?: string; status?: string | null; dependencies?: string[]; blockedBy?: string | null; paused?: boolean; baseBranch?: string; pullRequestUrl?: string | null; size?: "S" | "M" | "L"; reviewLevel?: number },
   ): Promise<Task> {
     return this.withTaskLock(id, async () => {
       const dir = this.taskDir(id);
@@ -335,6 +338,11 @@ export class TaskStore extends EventEmitter<TaskStoreEvents> {
       }
       if (updates.paused !== undefined) task.paused = updates.paused || undefined;
       if (updates.baseBranch !== undefined) task.baseBranch = updates.baseBranch;
+      if (updates.pullRequestUrl === null) {
+        task.pullRequestUrl = undefined;
+      } else if (updates.pullRequestUrl !== undefined) {
+        task.pullRequestUrl = updates.pullRequestUrl;
+      }
       if (updates.size !== undefined) task.size = updates.size;
       if (updates.reviewLevel !== undefined) task.reviewLevel = updates.reviewLevel;
       task.updatedAt = new Date().toISOString();

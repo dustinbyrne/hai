@@ -775,7 +775,7 @@ describe("TaskDetailModal", () => {
       expect(screen.getByText("Pause")).toBeTruthy();
     });
 
-    it("in-review modal-actions contains Merge & Close and Back to In Progress buttons", () => {
+    it("in-review modal-actions contains Complete Review and Back to In Progress buttons", () => {
       render(
         <TaskDetailModal
           task={makeTask({ column: "in-review" as Column })}
@@ -787,7 +787,7 @@ describe("TaskDetailModal", () => {
         />,
       );
 
-      expect(screen.getByText("Merge & Close")).toBeTruthy();
+      expect(screen.getByText("Complete Review")).toBeTruthy();
       expect(screen.getByText("Back to In Progress")).toBeTruthy();
     });
   });
